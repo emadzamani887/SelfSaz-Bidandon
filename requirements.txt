@@ -1,2 +1,2 @@
-python-telegram-bot>=22,<23
+telethon>=1.36,<2
 python-dotenv>=1,<2
