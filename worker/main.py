@@ -97,7 +97,7 @@ async def toggle_callback(event):
             selected_chats.add(cid)
             save_state()
             await event.answer("اطلاعیه ارسال شد؛ محافظ فعال شد.")
-        await list_callback(event)
+        await event.edit("تنظیم محافظ چت به‌روزرسانی شد.", buttons=[[Button.inline("🛡 انتخاب چت‌ها", b"guard:list:0")], [Button.inline("📋 چت‌های محافظت‌شده", b"guard:active")], [Button.inline("🔙 پنل", b"guard:home")]])
     except FloodWaitError as exc:
         await event.answer("محدودیت موقت تلگرام؛ " + str(exc.seconds) + " ثانیه صبر کن.", alert=True)
     except Exception:
