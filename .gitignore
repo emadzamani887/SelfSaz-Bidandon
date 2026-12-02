@@ -5,3 +5,6 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+*.session
+*.session-journal
+*.sqlite3
