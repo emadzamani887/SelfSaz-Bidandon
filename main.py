@@ -6,20 +6,12 @@ import time
 
 from dotenv import load_dotenv
 from telegram import (
-    Update,
-    KeyboardButton,
-    ReplyKeyboardMarkup,
-    ReplyKeyboardRemove,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
+    Update, KeyboardButton, ReplyKeyboardMarkup, ReplyKeyboardRemove,
+    InlineKeyboardButton, InlineKeyboardMarkup,
 )
 from telegram.ext import (
-    Application,
-    CommandHandler,
-    MessageHandler,
-    CallbackQueryHandler,
-    ContextTypes,
-    filters,
+    Application, CommandHandler, MessageHandler, CallbackQueryHandler,
+    ContextTypes, filters,
 )
 
 load_dotenv()
@@ -37,12 +29,25 @@ logging.basicConfig(
 )
 log = logging.getLogger("selfsaz")
 
+MAIN_MENU = ReplyKeyboardMarkup(
+    [
+        ["فعال‌سازی سلف"],
+        ["خرید کد الماس رندوم"],
+        ["حساب کاربری", "خرید الماس"],
+        ["ماموریت روزانه", "زیرمجموعه‌گیری"],
+        ["وام، پس‌انداز و ماینر"],
+        ["کد هدیه"],
+        ["پشتیبانی"],
+        ["چنل ما", "گپ پشتیبانی"],
+    ],
+    resize_keyboard=True,
+    is_persistent=True,
+)
 
 def db():
     conn = sqlite3.connect(DB_PATH, timeout=20)
     conn.row_factory = sqlite3.Row
     return conn
-
 
 def init_db():
     with db() as conn:
@@ -58,7 +63,6 @@ def init_db():
         """)
         conn.commit()
 
-
 def ensure_user(user_id: int):
     with db() as conn:
         conn.execute(
@@ -67,14 +71,12 @@ def ensure_user(user_id: int):
         )
         conn.commit()
 
-
 def get_user(user_id: int):
     ensure_user(user_id)
     with db() as conn:
         return conn.execute(
             "SELECT * FROM users WHERE user_id = ?", (user_id,)
         ).fetchone()
-
 
 def verify_contact(user_id: int):
     with db() as conn:
@@ -83,7 +85,6 @@ def verify_contact(user_id: int):
             (user_id,),
         )
         conn.commit()
-
 
 def activate(user_id: int):
     now = int(time.time())
@@ -109,7 +110,6 @@ def activate(user_id: int):
         conn.commit()
         return "activated", balance
 
-
 def stop(user_id: int):
     with db() as conn:
         conn.execute(
@@ -118,48 +118,67 @@ def stop(user_id: int):
         )
         conn.commit()
 
-
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     ensure_user(user_id)
     row = get_user(user_id)
-    contact_keyboard = ReplyKeyboardMarkup(
-        [[KeyboardButton("اشتراک‌گذاری شماره تلفن", request_contact=True)]],
-        resize_keyboard=True,
-        one_time_keyboard=True,
-    )
     await update.message.reply_text(
-        "به SelfSaz-Bidandon خوش آمدی.\n"
-        f"اعتبار اولیه حساب: {INITIAL_DIAMONDS} الماس\n"
-        f"موجودی فعلی: {row['diamonds']} الماس\n\n"
-        "برای ادامه، شماره متعلق به همین حساب تلگرام را با دکمه زیر تأیید کن. "
-        "شماره دریافت‌شده ذخیره نمی‌شود.",
-        reply_markup=contact_keyboard,
+        "🕷 به Spider Self خوش آمدی!\n"
+        f"💎 موجودی اولیه: {row['diamonds']} الماس\n"
+        "از منوی زیر یکی از بخش‌ها را انتخاب کن.",
+        reply_markup=MAIN_MENU,
     )
 
+async def activation_entry(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    row = get_user(user_id)
+    if row["active"]:
+        await update.message.reply_text(
+            f"سلف شما فعال است. موجودی: {row['diamonds']} الماس",
+            reply_markup=MAIN_MENU,
+        )
+        return
+    if not row["contact_verified"]:
+        contact_keyboard = ReplyKeyboardMarkup(
+            [[KeyboardButton("📱 اشتراک‌گذاری شماره", request_contact=True)],
+             ["بازگشت به منوی اصلی"]],
+            resize_keyboard=True,
+            one_time_keyboard=True,
+        )
+        await update.message.reply_text(
+            "برای ادامه، شماره متعلق به حساب خودت را با دکمه زیر به اشتراک بگذار.\n"
+            "شماره فقط برای تأیید مالکیت بررسی می‌شود و در دیتابیس ذخیره نمی‌شود.",
+            reply_markup=contact_keyboard,
+        )
+        return
+
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("تأیید فعال‌سازی و کسر ۵۰ الماس", callback_data="activate")
+    ]])
+    await update.message.reply_text(
+        f"هزینه فعال‌سازی ۵۰ الماس است.\n"
+        f"موجودی پس از فعال‌سازی: {row['diamonds'] - ACTIVATION_COST} الماس\n"
+        "هزینه هر ساعت فعالیت نیز ۵۰ الماس خواهد بود.",
+        reply_markup=keyboard,
+    )
 
 async def contact_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     contact = update.message.contact
     user_id = update.effective_user.id
     if not contact or contact.user_id != user_id:
         await update.message.reply_text(
-            "لطفاً فقط شماره خودت را با دکمه اشتراک‌گذاری شماره ارسال کن."
+            "لطفاً فقط شماره متعلق به خودت را با دکمه اشتراک‌گذاری ارسال کن.",
+            reply_markup=MAIN_MENU,
         )
         return
 
     ensure_user(user_id)
     verify_contact(user_id)
-    keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("فعال‌سازی سلف‌بات (۵۰ الماس)", callback_data="activate")],
-        [InlineKeyboardButton("مشاهده موجودی", callback_data="balance")],
-    ])
     await update.message.reply_text(
-        "شماره متعلق به حساب خودت تأیید شد.\n"
-        "برای فعال‌سازی، ۵۰ الماس کسر می‌شود و پس از آن هر ساعت ۵۰ الماس هزینه دارد.",
-        reply_markup=ReplyKeyboardRemove(),
+        "✅ شماره متعلق به حساب خودت تأیید شد.\n"
+        "حالا از منو «فعال‌سازی سلف» را بزن تا هزینه ۵۰ الماس را تأیید کنی.",
+        reply_markup=MAIN_MENU,
     )
-    await update.message.reply_text("یکی از گزینه‌ها را انتخاب کن:", reply_markup=keyboard)
-
 
 async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -171,40 +190,54 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         status, balance = activate(user_id)
         if status == "activated":
             message = (
-                "فعال‌سازی انجام شد. ۵۰ الماس کسر شد.\n"
-                f"موجودی فعلی: {balance} الماس\n"
-                "اولین هزینه ساعتی یک ساعت دیگر کسر می‌شود."
+                "✅ فعال‌سازی انجام شد؛ ۵۰ الماس کسر شد.\n"
+                f"💎 موجودی فعلی: {balance} الماس\n"
+                "⏱ اولین هزینه ساعتی یک ساعت دیگر کسر می‌شود."
             )
         elif status == "already_active":
-            message = f"سلف‌بات از قبل فعال است. موجودی: {balance} الماس"
+            message = f"سلف از قبل فعال است. موجودی: {balance} الماس"
         elif status == "need_contact":
             message = "ابتدا شماره متعلق به حساب خودت را تأیید کن."
         else:
             message = f"الماس کافی نیست. موجودی: {balance} الماس"
         await query.edit_message_text(message)
 
-    elif query.data == "balance":
-        row = get_user(user_id)
-        state = "فعال" if row["active"] else "غیرفعال"
-        await query.edit_message_text(
-            f"موجودی: {row['diamonds']} الماس\nوضعیت: {state}"
-        )
-
+async def account_section(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    row = get_user(update.effective_user.id)
+    status = "فعال ✅" if row["active"] else "غیرفعال ❌"
+    contact = "تأیید شده" if row["contact_verified"] else "تأیید نشده"
+    await update.message.reply_text(
+        "👤 حساب کاربری\n"
+        f"شناسه: {update.effective_user.id}\n"
+        f"💎 موجودی: {row['diamonds']}\n"
+        f"وضعیت سلف: {status}\n"
+        f"تأیید شماره: {contact}",
+        reply_markup=MAIN_MENU,
+    )
 
 async def balance_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     row = get_user(update.effective_user.id)
     state = "فعال" if row["active"] else "غیرفعال"
     await update.message.reply_text(
-        f"موجودی: {row['diamonds']} الماس\nوضعیت: {state}"
+        f"💎 موجودی: {row['diamonds']} الماس\nوضعیت: {state}",
+        reply_markup=MAIN_MENU,
     )
-
 
 async def stop_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     stop(update.effective_user.id)
     await update.message.reply_text(
-        "اشتراک متوقف شد؛ هزینه ساعتی دیگری کسر نمی‌شود."
+        "اشتراک متوقف شد؛ هزینه ساعتی دیگری کسر نمی‌شود.",
+        reply_markup=MAIN_MENU,
     )
 
+async def coming_soon(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "این بخش در منوی ربات اضافه شده، اما قابلیت آن هنوز پیاده‌سازی نشده است.",
+        reply_markup=MAIN_MENU,
+    )
+
+async def back_to_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("منوی اصلی:", reply_markup=MAIN_MENU)
 
 async def billing_loop(app: Application):
     while True:
@@ -252,10 +285,8 @@ async def billing_loop(app: Application):
                 log.exception("Could not notify Telegram user %s", user_id)
         await asyncio.sleep(10)
 
-
 async def post_init(app: Application):
     app.create_task(billing_loop(app))
-
 
 def main():
     if not BOT_TOKEN:
@@ -268,9 +299,15 @@ def main():
     app.add_handler(CommandHandler("stop", stop_command))
     app.add_handler(MessageHandler(filters.CONTACT, contact_handler))
     app.add_handler(CallbackQueryHandler(callbacks))
-    log.info("SelfSaz-Bidandon bot is starting")
+    app.add_handler(MessageHandler(filters.Regex(r"^فعال‌سازی سلف$"), activation_entry))
+    app.add_handler(MessageHandler(filters.Regex(r"^حساب کاربری$"), account_section))
+    app.add_handler(MessageHandler(filters.Regex(r"^بازگشت به منوی اصلی$"), back_to_menu))
+    app.add_handler(MessageHandler(
+        filters.TEXT & ~filters.COMMAND,
+        coming_soon,
+    ))
+    log.info("Spider Self management bot is starting")
     app.run_polling()
-
 
 if __name__ == "__main__":
     main()
