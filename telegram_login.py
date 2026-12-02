@@ -29,6 +29,19 @@ def db():
     return conn
 
 
+def cleanup_login_state(state: str) -> None:
+    if not state:
+        return
+    with db() as conn:
+        row = conn.execute(
+            "SELECT ticket FROM oidc_states WHERE state = ?", (state,)
+        ).fetchone()
+        conn.execute("DELETE FROM oidc_states WHERE state = ?", (state,))
+        if row:
+            conn.execute("DELETE FROM login_tickets WHERE ticket = ?", (row["ticket"],))
+        conn.commit()
+
+
 def b64url(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
@@ -40,7 +53,15 @@ def login_page(title: str, message: str, ok: bool = True) -> web.Response:
 <title>{title}</title><body style="font-family:system-ui;max-width:560px;margin:12vh auto;padding:24px;line-height:2">
 <h2>{title}</h2><p>{message}</p>
 <p style="color:{color}">SelfSaz-Bidandon</p></body></html>"""
-    return web.Response(text=html, content_type="text/html")
+    return web.Response(
+        text=html,
+        content_type="text/html",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Pragma": "no-cache",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
 
 
 async def begin_login(request: web.Request) -> web.Response:
@@ -84,10 +105,11 @@ async def begin_login(request: web.Request) -> web.Response:
 
 
 async def finish_login(request: web.Request) -> web.Response:
+    state = request.query.get("state", "")
     if request.query.get("error"):
+        cleanup_login_state(state)
         return login_page("ورود لغو شد", "درخواست ورود از طرف کاربر لغو شد.", False)
 
-    state = request.query.get("state", "")
     code = request.query.get("code", "")
     now = int(time.time())
     with db() as conn:
@@ -96,6 +118,10 @@ async def finish_login(request: web.Request) -> web.Response:
             (state, now - 600),
         ).fetchone()
         if not row or not code:
+            if row:
+                conn.execute("DELETE FROM oidc_states WHERE state = ?", (state,))
+                conn.execute("DELETE FROM login_tickets WHERE ticket = ?", (row["ticket"],))
+                conn.commit()
             return login_page("درخواست منقضی یا نامعتبر", "به ربات برگرد و اتصال را دوباره شروع کن.", False)
         conn.execute("DELETE FROM oidc_states WHERE state = ?", (state,))
         ticket_row = conn.execute(
@@ -188,7 +214,9 @@ async def start_login_server(application) -> None:
     web_app.router.add_get("/health", health)
     web_app.router.add_get("/login", begin_login)
     web_app.router.add_get("/auth/callback", finish_login)
-    runner = web.AppRunner(web_app, access_log=log)
+    # Do not log request URLs: the OAuth callback URL contains a short-lived code.
+    # The code is exchanged immediately and is never written to the database.
+    runner = web.AppRunner(web_app, access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "8080")))
     await site.start()
