@@ -3,12 +3,14 @@ import logging
 import os
 import sqlite3
 import time
+import secrets
 
 from dotenv import load_dotenv
 from telegram import (
     Update, KeyboardButton, ReplyKeyboardMarkup, ReplyKeyboardRemove,
     InlineKeyboardButton, InlineKeyboardMarkup,
 )
+from telegram_login import start_login_server
 from telegram.ext import (
     Application, CommandHandler, MessageHandler, CallbackQueryHandler,
     ContextTypes, filters,
@@ -31,6 +33,8 @@ log = logging.getLogger("selfsaz")
 
 MAIN_MENU = ReplyKeyboardMarkup(
     [
+        ["اتصال امن حساب تلگرام"],
+        ["وضعیت اتصال"],
         ["فعال‌سازی سلف"],
         ["خرید کد الماس رندوم"],
         ["حساب کاربری", "خرید الماس"],
@@ -61,6 +65,17 @@ def init_db():
                 created_at INTEGER NOT NULL
             )
         """)
+        conn.execute("""CREATE TABLE IF NOT EXISTS login_tickets (
+            ticket TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS oidc_states (
+            state TEXT PRIMARY KEY, ticket TEXT NOT NULL, nonce TEXT NOT NULL,
+            verifier TEXT NOT NULL, created_at INTEGER NOT NULL
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS linked_accounts (
+            user_id INTEGER PRIMARY KEY, telegram_sub TEXT NOT NULL,
+            username TEXT, display_name TEXT, linked_at INTEGER NOT NULL
+        )""")
         conn.commit()
 
 def ensure_user(user_id: int):
@@ -285,8 +300,47 @@ async def billing_loop(app: Application):
                 log.exception("Could not notify Telegram user %s", user_id)
         await asyncio.sleep(10)
 
+async def connect_account(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    base_url = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
+    if not base_url or not os.getenv("TELEGRAM_CLIENT_ID") or not os.getenv("TELEGRAM_CLIENT_SECRET"):
+        await update.message.reply_text(
+            "اتصال امن هنوز روی سرور پیکربندی نشده است. مدیر باید ورود رسمی تلگرام و دامنه سرویس را تنظیم کند.\\n"
+            "هیچ‌وقت کد ورود یا رمز دومرحله‌ای را در چت ربات نفرست."
+        )
+        return
+    ticket = secrets.token_urlsafe(32)
+    now = int(time.time())
+    with db() as conn:
+        conn.execute("DELETE FROM login_tickets WHERE expires_at <= ?", (now,))
+        conn.execute("INSERT INTO login_tickets(ticket, user_id, expires_at) VALUES (?, ?, ?)",
+                     (ticket, update.effective_user.id, now + 600))
+        conn.commit()
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("ورود امن با تلگرام", url=f"{base_url}/login?ticket={ticket}")
+    ]])
+    await update.message.reply_text(
+        "برای تأیید هویت، دکمه زیر را بزن. ورود فقط در صفحه رسمی تلگرام انجام می‌شود؛ "
+        "ربات هرگز کد ورود یا رمز دومرحله‌ای را از تو نمی‌پرسد.\\n"
+        "توجه: این روش هویت تلگرامی را تأیید می‌کند، اما نشست حساب شخصی یا دسترسی به چت‌های خصوصی نمی‌سازد.",
+        reply_markup=keyboard,
+    )
+
+async def connection_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    with db() as conn:
+        row = conn.execute("SELECT username, display_name, linked_at FROM linked_accounts WHERE user_id = ?",
+                           (update.effective_user.id,)).fetchone()
+    if not row:
+        await update.message.reply_text("هنوز هویت تلگرامت متصل نشده است. «اتصال امن حساب تلگرام» را بزن.")
+        return
+    label = ("@" + row["username"]) if row["username"] else (row["display_name"] or "حساب تلگرام")
+    await update.message.reply_text(
+        f"✅ هویت تلگرام تأیید شده است.\\nحساب: {label}\\n"
+        "این اتصال دسترسی به پیام‌ها و چت‌های خصوصی نمی‌دهد."
+    )
+
 async def post_init(app: Application):
     app.create_task(billing_loop(app))
+    await start_login_server(app)
 
 def main():
     if not BOT_TOKEN:
@@ -295,10 +349,14 @@ def main():
     init_db()
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("connect", connect_account))
+    app.add_handler(CommandHandler("connection", connection_status))
     app.add_handler(CommandHandler("balance", balance_command))
     app.add_handler(CommandHandler("stop", stop_command))
     app.add_handler(MessageHandler(filters.CONTACT, contact_handler))
     app.add_handler(CallbackQueryHandler(callbacks))
+    app.add_handler(MessageHandler(filters.Regex(r"^اتصال امن حساب تلگرام$"), connect_account))
+    app.add_handler(MessageHandler(filters.Regex(r"^وضعیت اتصال$"), connection_status))
     app.add_handler(MessageHandler(filters.Regex(r"^فعال‌سازی سلف$"), activation_entry))
     app.add_handler(MessageHandler(filters.Regex(r"^حساب کاربری$"), account_section))
     app.add_handler(MessageHandler(filters.Regex(r"^بازگشت به منوی اصلی$"), back_to_menu))
