@@ -1,30 +1,31 @@
 # SelfSaz-Bidandon
 
-A starter Telegram bot built with Python and `python-telegram-bot`.
+سلف‌بات متصل به اکانت شخصی تلگرام با سیستم اعتبار الماس.
 
-## Requirements
+## قوانین الماس
+- هر کاربر جدید: ۶۰۰ الماس اعتبار اولیه
+- فعال‌سازی: ۵۰ الماس
+- پس از فعال‌سازی: ۵۵۰ الماس
+- هر ساعت فعالیت: ۵۰ الماس
+- در صورت ناکافی بودن موجودی، فعالیت متوقف می‌شود.
+- اولین هزینه ساعتی، یک ساعت پس از فعال‌سازی است.
 
-- Python 3.10 or newer
-- A Telegram bot token created with BotFather
+## دستورها
+- `/start` شروع و راهنما
+- `/activate` فعال‌سازی
+- `/balance` مشاهده موجودی
+- `/stop` توقف فعالیت
 
-## Setup
+## نصب و اجرا
+1. Python 3.10 یا جدیدتر نصب کن.
+2. وابستگی‌ها را نصب کن: `pip install -r requirements.txt`
+3. از `.env.example` یک کپی با نام `.env` بساز.
+4. مقدارهای `API_ID` و `API_HASH` را از `my.telegram.org` در فایل `.env` وارد کن؛ شماره تلفن را هم با پیش‌شماره کشور تنظیم کن.
+5. اجرا: `python main.py`
+6. در اولین اجرا، کد ورود تلگرام و در صورت فعال بودن، رمز دومرحله‌ای را فقط در محیط اجرای خودت وارد کن.
 
-1. Install dependencies:
-
-   `pip install -r requirements.txt`
-
-2. Copy `.env.example` to `.env`.
-3. Put your bot token in `.env` as `BOT_TOKEN=...`.
-4. Start the bot:
-
-   `python main.py`
-
-## Current commands
-
-- `/start` — start message
-- `/help` — command list
-- `/id` — show your Telegram numeric user ID
-
-## Security
-
-Never commit `.env` or paste your bot token into source code, issues, or chat. If a token has been exposed, revoke it with BotFather and create a new one.
+## نکات
+- نشست ورود در فایل محلی session ذخیره می‌شود؛ آن را به هیچ‌کس نده و در GitHub بارگذاری نکن.
+- دیتابیس SQLite محلی است و با ری‌استارت برنامه باقی می‌ماند.
+- برنامه فقط به پیام‌های خصوصی ورودی پاسخ می‌دهد و پیام تبلیغاتی یا انبوه ارسال نمی‌کند.
+- برای توقف کامل برنامه، پردازش را متوقف کن.
