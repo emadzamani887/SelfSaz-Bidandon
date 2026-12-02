@@ -197,25 +197,55 @@ async def contact_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    if query is None:
+        return
+
+    # Acknowledge every callback immediately so Telegram stops showing the spinner.
+    try:
+        await query.answer()
+    except Exception:
+        log.exception("Could not acknowledge callback query")
+
     user_id = query.from_user.id
     ensure_user(user_id)
 
-    if query.data == "activate":
+    if query.data not in {"activate", "activate_subscription"}:
+        log.info("Ignoring unknown callback data: %s", query.data)
+        return
+
+    try:
         status, balance = activate(user_id)
         if status == "activated":
             message = (
-                "✅ فعال‌سازی انجام شد؛ ۵۰ الماس کسر شد.\n"
+                "✅ اشتراک با موفقیت فعال شد؛ ۵۰ الماس کسر شد.\n"
                 f"💎 موجودی فعلی: {balance} الماس\n"
                 "⏱ اولین هزینه ساعتی یک ساعت دیگر کسر می‌شود."
             )
         elif status == "already_active":
-            message = f"سلف از قبل فعال است. موجودی: {balance} الماس"
+            message = f"اشتراک از قبل فعال است. موجودی: {balance} الماس"
         elif status == "need_contact":
-            message = "ابتدا شماره متعلق به حساب خودت را تأیید کن."
-        else:
+            message = "برای فعال‌سازی، ابتدا شماره متعلق به حساب خودت را با دکمه اشتراک‌گذاری تأیید کن."
+        elif status == "not_enough":
             message = f"الماس کافی نیست. موجودی: {balance} الماس"
-        await query.edit_message_text(message)
+        else:
+            message = "کاربر پیدا نشد؛ یک بار /start را بزن و دوباره تلاش کن."
+
+        # Editing can fail for old, inaccessible, or already-edited messages.
+        try:
+            if query.message:
+                await query.edit_message_text(message, reply_markup=MAIN_MENU)
+            else:
+                await context.bot.send_message(chat_id=user_id, text=message, reply_markup=MAIN_MENU)
+        except Exception:
+            log.exception("Could not edit activation message; sending a new message")
+            await context.bot.send_message(chat_id=user_id, text=message, reply_markup=MAIN_MENU)
+    except Exception:
+        log.exception("Activation callback failed for user %s", user_id)
+        await context.bot.send_message(
+            chat_id=user_id,
+            text="هنگام فعال‌سازی خطایی رخ داد. لطفاً دوباره تلاش کن؛ اگر تکرار شد به پشتیبانی اطلاع بده.",
+            reply_markup=MAIN_MENU,
+        )
 
 async def account_section(update: Update, context: ContextTypes.DEFAULT_TYPE):
     row = get_user(update.effective_user.id)
