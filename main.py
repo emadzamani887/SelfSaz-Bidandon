@@ -200,17 +200,17 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if query is None:
         return
 
-    # Acknowledge every callback immediately so Telegram stops showing the spinner.
-    try:
-        await query.answer()
-    except Exception:
-        log.exception("Could not acknowledge callback query")
-
     user_id = query.from_user.id
-    ensure_user(user_id)
+    data = query.data or ""
+    log.info("Received callback from user %s: %s", user_id, data)
 
-    if query.data not in {"activate", "activate_subscription"}:
-        log.info("Ignoring unknown callback data: %s", query.data)
+    # Acknowledge the tap first; never leave Telegram's loading spinner running.
+    try:
+        await query.answer("درخواست دریافت شد")
+    except Exception:
+        log.exception("Callback acknowledgement failed")
+
+    if data not in {"activate", "activate_subscription"}:
         return
 
     try:
@@ -228,24 +228,30 @@ async def callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif status == "not_enough":
             message = f"الماس کافی نیست. موجودی: {balance} الماس"
         else:
-            message = "کاربر پیدا نشد؛ یک بار /start را بزن و دوباره تلاش کن."
+            message = "حساب کاربری پیدا نشد. ابتدا /start را بزن."
 
-        # Editing can fail for old, inaccessible, or already-edited messages.
-        try:
-            if query.message:
-                await query.edit_message_text(message, reply_markup=MAIN_MENU)
-            else:
-                await context.bot.send_message(chat_id=user_id, text=message, reply_markup=MAIN_MENU)
-        except Exception:
-            log.exception("Could not edit activation message; sending a new message")
-            await context.bot.send_message(chat_id=user_id, text=message, reply_markup=MAIN_MENU)
-    except Exception:
-        log.exception("Activation callback failed for user %s", user_id)
+        # Send a fresh message instead of editing an old inline message.
         await context.bot.send_message(
             chat_id=user_id,
-            text="هنگام فعال‌سازی خطایی رخ داد. لطفاً دوباره تلاش کن؛ اگر تکرار شد به پشتیبانی اطلاع بده.",
+            text=message,
             reply_markup=MAIN_MENU,
         )
+        # Remove the old inline button to prevent accidental repeated taps.
+        try:
+            if query.message:
+                await query.edit_message_reply_markup(reply_markup=None)
+        except Exception:
+            log.info("Could not remove old activation keyboard", exc_info=True)
+    except Exception:
+        log.exception("Activation callback failed for user %s", user_id)
+        try:
+            await context.bot.send_message(
+                chat_id=user_id,
+                text="خطا در فعال‌سازی رخ داد. لطفاً /balance را بزن و در صورت تکرار، گزارش خطای هاست را بررسی کن.",
+                reply_markup=MAIN_MENU,
+            )
+        except Exception:
+            log.exception("Could not send activation error message to user %s", user_id)
 
 async def account_section(update: Update, context: ContextTypes.DEFAULT_TYPE):
     row = get_user(update.effective_user.id)
@@ -383,17 +389,21 @@ def main():
     app.add_handler(CommandHandler("connection", connection_status))
     app.add_handler(CommandHandler("balance", balance_command))
     app.add_handler(CommandHandler("stop", stop_command))
-    app.add_handler(MessageHandler(filters.CONTACT, contact_handler))
-    app.add_handler(CallbackQueryHandler(callbacks))
+    # Callback queries are handled independently from text messages.
+    app.add_handler(CallbackQueryHandler(callbacks, pattern=r"^(activate|activate_subscription)$"), group=0)
+    app.add_handler(MessageHandler(filters.CONTACT, contact_handler), group=0)
     app.add_handler(MessageHandler(filters.Regex(r"^اتصال امن حساب تلگرام$"), connect_account))
     app.add_handler(MessageHandler(filters.Regex(r"^وضعیت اتصال$"), connection_status))
-    app.add_handler(MessageHandler(filters.Regex(r"^فعال‌سازی سلف$"), activation_entry))
+    app.add_handler(MessageHandler(
+        filters.TEXT & filters.Regex(r"^(فعال‌سازی سلف|فعال سازی سلف|فعال‌سازی اشتراک(?: \(۵۰ ?الماس\))?)$"),
+        activation_entry,
+    ), group=0)
     app.add_handler(MessageHandler(filters.Regex(r"^حساب کاربری$"), account_section))
     app.add_handler(MessageHandler(filters.Regex(r"^بازگشت به منوی اصلی$"), back_to_menu))
     app.add_handler(MessageHandler(
         filters.TEXT & ~filters.COMMAND,
         coming_soon,
-    ))
+    ), group=1)
     log.info("Spider Self management bot is starting")
     app.run_polling()
 
