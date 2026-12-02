@@ -304,7 +304,7 @@ async def connect_account(update: Update, context: ContextTypes.DEFAULT_TYPE):
     base_url = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
     if not base_url or not os.getenv("TELEGRAM_CLIENT_ID") or not os.getenv("TELEGRAM_CLIENT_SECRET"):
         await update.message.reply_text(
-            "اتصال امن هنوز روی سرور پیکربندی نشده است. مدیر باید ورود رسمی تلگرام و دامنه سرویس را تنظیم کند.\\n"
+            "اتصال امن هنوز روی سرور پیکربندی نشده است. مدیر باید ورود رسمی تلگرام و دامنه سرویس را تنظیم کند.\n"
             "هیچ‌وقت کد ورود یا رمز دومرحله‌ای را در چت ربات نفرست."
         )
         return
@@ -320,7 +320,7 @@ async def connect_account(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ]])
     await update.message.reply_text(
         "برای تأیید هویت، دکمه زیر را بزن. ورود فقط در صفحه رسمی تلگرام انجام می‌شود؛ "
-        "ربات هرگز کد ورود یا رمز دومرحله‌ای را از تو نمی‌پرسد.\\n"
+        "ربات هرگز کد ورود یا رمز دومرحله‌ای را از تو نمی‌پرسد.\n"
         "توجه: این روش هویت تلگرامی را تأیید می‌کند، اما نشست حساب شخصی یا دسترسی به چت‌های خصوصی نمی‌سازد.",
         reply_markup=keyboard,
     )
@@ -334,7 +334,7 @@ async def connection_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     label = ("@" + row["username"]) if row["username"] else (row["display_name"] or "حساب تلگرام")
     await update.message.reply_text(
-        f"✅ هویت تلگرام تأیید شده است.\\nحساب: {label}\\n"
+        f"✅ هویت تلگرام تأیید شده است.\nحساب: {label}\n"
         "این اتصال دسترسی به پیام‌ها و چت‌های خصوصی نمی‌دهد."
     )
 
